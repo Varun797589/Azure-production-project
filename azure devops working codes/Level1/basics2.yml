@@ -1,0 +1,39 @@
+trigger:
+- main
+
+pool:
+  name: azure-devops-ust  # Your self-hosted agent pool
+
+variables:
+  PIPELINE_STAGE: "CI"
+  AGENT_CHECK: "SelfHosted"
+
+steps:
+- checkout: self
+
+- powershell: |
+    Write-Host "=============================="
+    Write-Host "🚀 Pipeline Stage : $env:PIPELINE_STAGE"
+    Write-Host "🤖 Agent Type     : $env:AGENT_CHECK"
+    Write-Host "=============================="
+
+    Write-Host "🔹 Agent Details"
+    Write-Host "Hostname  : $env:COMPUTERNAME"
+    Write-Host "OS Info   :"
+    Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, OSArchitecture | Format-Table -AutoSize
+
+    Write-Host ""
+    Write-Host "🔹 Date & Time"
+    Get-Date
+
+    Write-Host ""
+    Write-Host "🔹 Disk Usage"
+    Get-PSDrive -PSProvider FileSystem | Select-Object Name, Used, Free, @{Name="Used(GB)";Expression={[math]::round($_.Used/1GB,2)}}, @{Name="Free(GB)";Expression={[math]::round($_.Free/1GB,2)}} | Format-Table -AutoSize
+
+    Write-Host ""
+    Write-Host "🔹 Memory Usage"
+    Get-CimInstance Win32_OperatingSystem | Select-Object @{Name="TotalMemory(GB)";Expression={[math]::round($_.TotalVisibleMemorySize/1MB,2)}}, @{Name="FreeMemory(GB)";Expression={[math]::round($_.FreePhysicalMemory/1MB,2)}} | Format-Table -AutoSize
+
+    Write-Host ""
+    Write-Host "✅ Self-hosted agent is healthy and ready!"
+  displayName: "Validate Self-hosted Agent Environment"

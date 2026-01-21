@@ -1,0 +1,14 @@
+trigger:
+- main
+
+pool:
+  name: azure-devops-ust  # Your self-hosted agent pool
+
+steps:
+- task: CmdLine@2
+  displayName: "Self-hosted CI test on Windows"
+  inputs:
+    script: |
+      echo "Hello from self-hosted agent"
+      systeminfo
+      echo The current date is: %date% %time%

@@ -1,0 +1,130 @@
+trigger:
+- main
+
+pool:
+  name: azure-devops-ust  # Your self-hosted Windows agent
+
+variables:
+  APP_NAME: "sample-app"
+  BUILD_OUTPUT: "$(Build.ArtifactStagingDirectory)/output"
+  ACTIVE_SLOT: "BLUE"
+  INACTIVE_SLOT: "GREEN"
+
+stages:
+
+# =========================
+# STAGE 1: CI BUILD
+# =========================
+- stage: CI
+  displayName: "CI - Build"
+  jobs:
+  - job: Build
+    displayName: "Build Job"
+    steps:
+    - checkout: self
+
+    - powershell: |
+        Write-Host "Starting CI build..."
+        # Create build output folder
+        New-Item -ItemType Directory -Force -Path "$(BUILD_OUTPUT)"
+        # Simulate build artifact
+        "Build $(Build.BuildId) content" | Out-File "$(BUILD_OUTPUT)/$(APP_NAME).txt"
+        Write-Host "CI build completed"
+      displayName: "Build Application"
+
+    - task: PublishBuildArtifacts@1
+      inputs:
+        pathToPublish: "$(BUILD_OUTPUT)"
+        artifactName: "app-artifact"
+      displayName: "Publish Artifact"
+
+# =========================
+# STAGE 2: DEPLOY TO GREEN
+# =========================
+- stage: Deploy_Green
+  displayName: "Deploy to GREEN Slot"
+  dependsOn: CI
+  jobs:
+  - job: DeployGreen
+    displayName: "Deploy GREEN Slot"
+    steps:
+    - download: current
+      artifact: app-artifact
+
+    - powershell: |
+        Write-Host "Deploying to GREEN slot..."
+        Write-Host "Active slot: " + $env:ACTIVE_SLOT
+        Write-Host "Inactive slot: " + $env:INACTIVE_SLOT
+        Write-Host "Deployment to GREEN completed"
+      displayName: "GREEN Deployment"
+
+# =========================
+# STAGE 3: HEALTH CHECK
+# =========================
+- stage: HealthCheck
+  displayName: "GREEN Health Check"
+  dependsOn: Deploy_Green
+  jobs:
+  - job: ValidateGreen
+    displayName: "Validate GREEN Slot"
+    steps:
+    - powershell: |
+        Write-Host "Running health checks on GREEN slot..."
+        Write-Host "GREEN slot is healthy"
+      displayName: "Health Check"
+
+# =========================
+# STAGE 4: PROD APPROVAL
+# =========================
+- stage: Approve_PROD
+  displayName: "Manual Approval Before Traffic Switch"
+  dependsOn: HealthCheck
+  jobs:
+  - job: Approval
+    pool: server
+    steps:
+    - task: ManualValidation@0
+      inputs:
+        instructions: |
+          Approve traffic switch to GREEN
+          Health checks passed
+          Rollback ready
+        timeoutInMinutes: 1440
+
+# =========================
+# STAGE 5: TRAFFIC SWITCH
+# =========================
+- stage: SwitchTraffic
+  displayName: "Switch Traffic to GREEN"
+  dependsOn: Approve_PROD
+  jobs:
+  - job: Switch
+    displayName: "Traffic Switch"
+    steps:
+    - powershell: |
+        Write-Host "Deployment readiness check"
+        Write-Host "Artifacts available"
+        Write-Host "Tests passed"
+        Write-Host "Switching traffic..."
+        Write-Host "Active slot: " + $env:ACTIVE_SLOT
+        Write-Host "Inactive slot: " + $env:INACTIVE_SLOT
+        Write-Host "BLUE -> GREEN"
+        Write-Host "GREEN is now LIVE"
+      displayName: "Traffic Switch"
+
+# =========================
+# STAGE 6: ROLLBACK (AUTO)
+# =========================
+- stage: Rollback
+  displayName: "Rollback if PROD Fails"
+  dependsOn: SwitchTraffic
+  condition: failed()
+  jobs:
+  - job: RollbackJob
+    displayName: "Rollback to BLUE"
+    steps:
+    - powershell: |
+        Write-Host "PROD issue detected"
+        Write-Host "Rolling back to BLUE slot"
+        Write-Host "BLUE slot restored as LIVE"
+      displayName: "Rollback to BLUE"

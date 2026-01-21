@@ -1,0 +1,125 @@
+trigger:
+- main
+
+pool:
+  name: azure-devops-ust  # Your self-hosted Windows agent pool
+
+variables:
+  APP_NAME: "sample-app"
+  BUILD_OUTPUT: "$(Build.ArtifactStagingDirectory)/output"
+
+stages:
+
+# ======================
+# STAGE 1: CI PIPELINE
+# ======================
+- stage: CI
+  displayName: "CI - Build & Validate"
+  jobs:
+  - job: Build
+    displayName: "Build Job"
+    steps:
+    - checkout: self
+
+    - powershell: |
+        Write-Host "CI Started"
+        Write-Host "Building application"
+
+        # Create build output directory
+        New-Item -ItemType Directory -Force -Path "$(BUILD_OUTPUT)"
+
+        # Simulate build artifact
+        "$env:APP_NAME binary content" | Out-File "$(BUILD_OUTPUT)/$(APP_NAME).txt"
+
+        Write-Host "CI completed"
+      displayName: "Build Application"
+
+    - task: PublishBuildArtifacts@1
+      inputs:
+        pathToPublish: "$(BUILD_OUTPUT)"
+        artifactName: "app-artifact"
+      displayName: "Publish Artifact"
+
+# ======================
+# STAGE 2: DEPLOY TO DEV
+# ======================
+- stage: Deploy_DEV
+  displayName: "CD - Deploy to DEV"
+  dependsOn: CI
+  variables:
+    ENV: "DEV"
+  jobs:
+  - job: DeployDev
+    displayName: "Deploy to DEV"
+    steps:
+    - download: current
+      artifact: app-artifact
+
+    - powershell: |
+        Write-Host "Deploying to DEV"
+        Write-Host "Environment: $env:ENV"
+        Write-Host "Artifact deployed successfully"
+      displayName: "DEV Deployment"
+
+# ======================
+# STAGE 3: DEPLOY TO QA
+# ======================
+- stage: Deploy_QA
+  displayName: "CD - Deploy to QA"
+  dependsOn: Deploy_DEV
+  variables:
+    ENV: "QA"
+  jobs:
+  - job: DeployQA
+    displayName: "Deploy to QA"
+    steps:
+    - download: current
+      artifact: app-artifact
+
+    - powershell: |
+        Write-Host "Deploying to QA"
+        Write-Host "Running smoke tests"
+        Write-Host "QA deployment successful"
+      displayName: "QA Deployment"
+
+# ======================
+# STAGE 4: PROD APPROVAL
+# ======================
+- stage: Approve_PROD
+  displayName: "Manual Approval for PROD"
+  dependsOn: Deploy_QA
+  jobs:
+  - job: Approval
+    pool: server
+    steps:
+    - task: ManualValidation@0
+      inputs:
+        instructions: |
+          Please verify:
+          ✔ QA tests passed
+          ✔ Business approval received
+          ✔ Rollback plan ready
+        timeoutInMinutes: 1440
+
+# ======================
+# STAGE 5: DEPLOY TO PROD
+# ======================
+- stage: Deploy_PROD
+  displayName: "CD - Deploy to PROD"
+  dependsOn: Approve_PROD
+  variables:
+    ENV: "PROD"
+  jobs:
+  - job: DeployProd
+    displayName: "Deploy to PROD"
+    steps:
+    - download: current
+      artifact: app-artifact
+
+    - powershell: |
+        Write-Host "Deploying to PROD"
+        Write-Host "Environment: $env:ENV"
+        Write-Host "Monitoring enabled"
+        Write-Host "Rollback strategy available"
+        Write-Host "PROD deployment successful"
+      displayName: "PROD Deployment"
