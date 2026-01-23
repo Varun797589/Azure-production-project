@@ -1,0 +1,121 @@
+trigger:
+- main
+
+pool:
+  name: azure-devops-ust
+
+variables:
+  APP_NAME: sample-app
+  BUILD_OUTPUT: "$(Build.ArtifactStagingDirectory)/output"
+  ERROR_THRESHOLD: 5
+
+stages:
+
+################################
+# STAGE 1: CI BUILD
+################################
+- stage: CI
+  displayName: CI - Build
+  jobs:
+  - job: Build
+    steps:
+    - checkout: self
+
+    - powershell: |
+        Write-Host "Starting build..."
+        New-Item -ItemType Directory -Force -Path "$(BUILD_OUTPUT)" | Out-Null
+        "Build $(Build.BuildId)" | Out-File "$(BUILD_OUTPUT)/$(APP_NAME)"
+      displayName: Build App
+
+    - task: PublishBuildArtifacts@1
+      inputs:
+        pathToPublish: "$(BUILD_OUTPUT)"
+        artifactName: app-artifact
+
+
+################################
+# STAGE 2: DEPLOY GREEN
+################################
+- stage: DeployGreen
+  dependsOn: CI
+  jobs:
+  - job: DeployGreenJob
+    steps:
+    - download: current
+      artifact: app-artifact
+
+    - powershell: |
+        Write-Host "Deploying to GREEN environment..."
+      displayName: GREEN Deploy
+
+
+################################
+# STAGE 3: HEALTH CHECK
+################################
+- stage: HealthCheck
+  dependsOn: DeployGreen
+  jobs:
+  - job: HealthCheckJob
+    steps:
+    - powershell: |
+        Write-Host "Running health checks..."
+        Write-Host "Health checks passed ✅"
+      displayName: Health Validation
+
+
+################################
+# STAGE 4: SWITCH TRAFFIC
+################################
+- stage: SwitchTraffic
+  dependsOn: HealthCheck
+  jobs:
+  - job: SwitchTrafficJob
+    steps:
+    - powershell: |
+        Write-Host "Switching traffic to GREEN..."
+        Write-Host "Traffic switched ✅"
+      displayName: Traffic Switch
+
+
+################################
+# STAGE 5: MONITOR
+################################
+- stage: Monitor
+  dependsOn: SwitchTraffic
+  jobs:
+  - job: MonitorApp
+    continueOnError: true   # 🔑 REQUIRED
+    steps:
+    - powershell: |
+        Write-Host "📊 Monitoring metrics..."
+        $ERROR_RATE = Get-Random -Minimum 0 -Maximum 10
+        Write-Host "Detected error rate: $ERROR_RATE%"
+
+        if ($ERROR_RATE -gt $env:ERROR_THRESHOLD) {
+          Write-Error "❌ Error rate too high"
+          exit 1
+        }
+
+        Write-Host "✅ Error rate OK"
+      env:
+        ERROR_THRESHOLD: $(ERROR_THRESHOLD)
+      displayName: Monitor Metrics
+
+
+
+################################
+# STAGE 6: AUTO ROLLBACK
+################################
+- stage: AutoRollback
+  dependsOn: Monitor
+  condition: failed('Monitor')   # 🔑 NOT just failed()
+  jobs:
+  - job: Rollback
+    steps:
+    - powershell: |
+        Write-Host "🚨 Rolling back to BLUE..."
+        Write-Host "Rollback completed ✅"
+      displayName: Rollback
+
+
+
